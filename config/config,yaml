@@ -1,0 +1,41 @@
+# DriveGuard 3D — System Configuration
+
+system:
+  device: "cuda"            # "cuda" or "cpu"
+  half_precision: true      # FP16 inference for GTX 1650 (4GB VRAM) stability
+  log_level: "INFO"
+
+dataset:
+  name: "nuscenes"
+  version: "v1.0-mini"      # "v1.0-mini" for development, "v1.0-trainval" for full
+  data_root: "data/nuscenes"
+  camera_channel: "CAM_FRONT"
+  target_fps: 10.0
+  resize_width: 800         # Downscale from 1600x900 for VRAM safety
+  resize_height: 450
+
+camera_fallback:
+  # Default intrinsics for nuScenes CAM_FRONT if uncalibrated test clip is used
+  fx: 1266.4
+  fy: 1266.4
+  cx: 816.2
+  cy: 491.5
+  original_width: 1600
+  original_height: 900
+  mounting_height_m: 1.55
+
+corridor:
+  primary_half_width_m: 1.6 # Primary driving lane: [-1.6m, +1.6m]
+  lateral_half_width_m: 3.5 # Lateral turn/cut-in zone: [1.6m, 3.5m]
+  immediate_zone_m: 5.0     # Critical bumper proximity (meters)
+  horizon_zone_m: 35.0      # Forward braking horizon (meters)
+
+risk:
+  ttc_critical_s: 1.5       # Imminent collision threshold (seconds)
+  ttc_warning_s: 2.5        # Forward collision warning threshold (seconds)
+
+storage:
+  output_root: "dataset_output"
+  save_annotated_jpeg: true
+  save_mask_png: true
+  save_depth_npy: true
