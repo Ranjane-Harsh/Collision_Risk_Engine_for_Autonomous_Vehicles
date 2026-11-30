@@ -54,7 +54,7 @@ class MetricDepthEstimator:
                 from transformers import AutoImageProcessor, AutoModelForDepthEstimation
                 model_id = "depth-anything/Depth-Anything-V2-Small-hf"
                 self.processor = AutoImageProcessor.from_pretrained(model_id)
-                self.model = AutoModelForDepthEstimation.from_pretrained(model_id, torch_dtype=self.dtype)
+                self.model = AutoModelForDepthEstimation.from_pretrained(model_id, dtype=self.dtype)
                 self.model.to(self.device)
                 self.model.eval()
                 self.backend = "depth_anything"
