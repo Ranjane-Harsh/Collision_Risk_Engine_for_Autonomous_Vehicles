@@ -40,3 +40,4 @@ Desktop.ini
 .DS_Store
 .env
 *.secret
+testphase1.py
