@@ -108,7 +108,7 @@ class TwoZoneMetricCorridor:
         )
 
     def evaluate_object(self, obj_3d: Object3DGeometry) -> CorridorStatus:
-        return self.evaluate_object(
+        return self.evaluate_point(
             x_m = obj_3d.lateral_x_m,
             z_m= obj_3d.longitudinal_z_m,
         )

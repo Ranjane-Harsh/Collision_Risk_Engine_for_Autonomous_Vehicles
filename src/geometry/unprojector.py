@@ -84,7 +84,7 @@ class PointCloudUnprojector:
                 conf_selected = conf_valid[high_conf_mask]
 
             else:
-                conf_selected = conf_valid[np.infinite(conf_valid)]
+                conf_selected = conf_valid[np.isfinite(conf_valid)]
 
         else:
             conf_selected = None
@@ -173,7 +173,7 @@ class PointCloudUnprojector:
                 detection=det,
                 depth_meters=depth_meters,
                 K=K,
-                inv_k=inv_K,
+                inv_k=inv_K_64,
                 confidence_map=confidence_map,
             )
             if obj_geom is not None:
