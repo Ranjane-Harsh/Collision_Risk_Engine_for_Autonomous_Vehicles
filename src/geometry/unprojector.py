@@ -166,7 +166,7 @@ class PointCloudUnprojector:
     ) -> List[Object3DGeometry]:
 
         inv_K_64 = self._get_inverse_intrinsics(K, inv_K)
-        objects_3d = List[Object3DGeometry] = []
+        objects_3d : List[Object3DGeometry] = []
 
         for det in detections:
             obj_geom = self.unproject_detection(

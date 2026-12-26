@@ -1,7 +1,7 @@
 from dataclasses import dataclass
 from typing import Any, Dict, Optional, Tuple
 import numpy as np
-from unprojector import Object3DGeometry
+from .unprojector import Object3DGeometry
 
 @dataclass
 class CorridorStatus:
