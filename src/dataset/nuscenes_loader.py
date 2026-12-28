@@ -27,12 +27,23 @@ class NuScenesLoader:
             resize_dim: Tuple[int, int] = (800, 450),
             fallback_intrinsics: Optional[Dict[str, float]] = None
     ):
-        self.data_root = Path(data_root)
+        root = Path(data_root)
+        if not root.is_absolute():
+            cwd_root = (Path.cwd() / root).resolve()
+            project_root = Path(__file__).resolve().parents[2] / root
+            if (cwd_root / version).exists():
+                root = cwd_root
+            elif (project_root / version).exists():
+                root = project_root.resolve()
+            else:
+                root = cwd_root
+        self.data_root = root
         self.version = version
         self.channel = channel
         self.target_w, self.target_h = resize_dim
         self.nusc = None
         self.is_dev_available = False
+        self.backend_error: Optional[str] = None
 
         self.default_intrinsics = fallback_intrinsics or {
             "fx": 1266.4, "fy": 1266.4,
@@ -50,8 +61,12 @@ class NuScenesLoader:
             if self.data_root.exists() and (self.data_root / self.version).exists():
                 self.nusc = NuScenes(version=self.version, dataroot=str(self.data_root), verbose=False)
                 self.is_dev_available = True
-        except ImportError:
+        except ImportError as exc:
             self.is_dev_available = False
+            self.backend_error = f"nuscenes-devkit is not installed or could not be imported: {exc}"
+        except Exception as exc:
+            self.is_dev_available = False
+            self.backend_error = f"nuScenes devkit failed to load '{self.data_root}': {exc}"
 
     def scale_intrinsics(self, K_original: np.ndarray, orig_w: int, orig_h: int) -> Tuple[np.ndarray, np.ndarray]:
         #Scaling the intrinsic matrix K for when the image is resize
@@ -73,8 +88,14 @@ class NuScenesLoader:
         #Streams frames and calibarated camera matrices for each NuScence.
 
         if not self.is_dev_available:
-            raise RuntimeError(f"nuScene devkit dataset not found at '{self.data_root}'."
-                               "Ensure nuScene v1.0-mini is downloaded or use stream_folder() for raw clips.")
+            detail = self.backend_error or (
+                f"dataset or devkit metadata was not found at '{self.data_root}' "
+                f"(expected '{self.data_root / self.version}')"
+            )
+            raise RuntimeError(
+                f"{detail}. Ensure nuScenes {self.version} is downloaded, or pass a raw image/video "
+                "source to --source instead of 'nuscenes'."
+            )
 
         scenes = self.nusc.scene
         if scene_idx  >= len(scenes):

@@ -3,6 +3,7 @@
 system:
   device: "cuda"            # "cuda" or "cpu"
   half_precision: true      # FP16 inference for GTX 1650 (4GB VRAM) stability
+  two_pass_vram_safe: true  # Sequential Pass 1 (YOLO) -> Pass 2 (Depth) to avoid 4GB OOM
   log_level: "INFO"
 
 dataset:
@@ -24,6 +25,17 @@ camera_fallback:
   original_height: 900
   mounting_height_m: 1.55
 
+perception:
+  model_name: "yolo11x-seg.pt"  # Extra-Large segmentation backbone locked in Phase 2/3
+  confidence_threshold: 0.35
+  iou_threshold: 0.45
+  tracked_classes: [0, 1, 2, 3, 5, 7]  # person, bicycle, car, motorcycle, bus, truck
+
+depth:
+  min_depth_m: 0.5
+  max_depth_m: 80.0
+  min_confidence: 0.40
+
 corridor:
   primary_half_width_m: 1.6 # Primary driving lane: [-1.6m, +1.6m]
   lateral_half_width_m: 3.5 # Lateral turn/cut-in zone: [1.6m, 3.5m]
@@ -34,8 +46,16 @@ risk:
   ttc_critical_s: 1.5       # Imminent collision threshold (seconds)
   ttc_warning_s: 2.5        # Forward collision warning threshold (seconds)
 
+cognitive:
+  model_name: "gemini-2.0-flash"
+  api_key_env_var: "GEMINI_API_KEY"
+  cooldown_frames: 5
+  temperature: 0.1
+  max_output_tokens: 350
+
 storage:
   output_root: "dataset_output"
   save_annotated_jpeg: true
   save_mask_png: true
   save_depth_npy: true
+  jpeg_quality: 95

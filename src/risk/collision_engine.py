@@ -12,7 +12,7 @@ from src.geometry.corridor import TwoZoneMetricCorridor, CorridorStatus
 
 @dataclass
 class CollisionRiskAssessment:
-    
+    """Complete ISO 15623 risk evaluation output for a single tracked obstacle."""
     track_id: int
     class_id: int
     class_name: str
@@ -34,9 +34,12 @@ class CollisionRiskAssessment:
 
 
 class CollisionRiskEngine:
+    """
+    Evaluates tracked 3D obstacles against ISO 15623 Time-To-Collision (TTC) thresholds
+    and Two-Zone Metric Corridor boundaries.
+    """
 
-
-    # Priority mapping used to sort threats from highest danger to lowest
+    # Priority mapping used to sort threats from highest danger (0) to lowest (2)
     RISK_PRIORITY: Dict[str, int] = {"CRITICAL": 0, "WARNING": 1, "SAFE": 2}
 
     def __init__(
@@ -49,7 +52,18 @@ class CollisionRiskEngine:
         tight_lateral_squeeze_m: float = 0.8,
         min_depth_confidence: float = 0.40,
     ):
-       
+        """
+        Initializes the ISO 15623 Collision Risk Engine.
+
+        Args:
+            corridor: Configured TwoZoneMetricCorridor instance (creates default if None).
+            ttc_critical_s: TTC <= threshold triggers CRITICAL alert (ISO AEB regime).
+            ttc_warning_s: TTC <= threshold triggers WARNING alert (ISO FCW regime).
+            min_closing_speed_m_s: Deadband below which TTC is treated as infinity (avoids division noise).
+            cutin_lat_speed_m_s: Minimum lateral speed toward center lane to classify a cut-in.
+            tight_lateral_squeeze_m: Clearance outside primary edge considered tight within immediate zone.
+            min_depth_confidence: Epistemic confidence cutoff below which low_confidence_flag is set.
+        """
         self.corridor = corridor if corridor is not None else TwoZoneMetricCorridor()
         self.ttc_critical_s = float(ttc_critical_s)
         self.ttc_warning_s = float(ttc_warning_s)
@@ -60,7 +74,16 @@ class CollisionRiskEngine:
 
     @classmethod
     def from_config(cls, config: Dict[str, Any]) -> "CollisionRiskEngine":
-        
+        """
+        Factory constructor building CollisionRiskEngine and its TwoZoneMetricCorridor
+        directly from the parsed config.yaml dictionary.
+
+        Args:
+            config: Parsed YAML config dictionary containing 'corridor' and 'risk' sections.
+
+        Returns:
+            Configured CollisionRiskEngine instance.
+        """
         corridor = TwoZoneMetricCorridor.from_config(config)
         r_cfg = config.get("risk", {})
         return cls(
@@ -70,7 +93,18 @@ class CollisionRiskEngine:
         )
 
     def compute_ttc(self, distance_z_m: float, v_rel_m_s: float) -> float:
-        
+        """
+        Computes ISO 15623 Time-To-Collision (TTC = Z / v_rel).
+        Handles negative/zero closing velocity singularities by returning +inf.
+
+        Args:
+            distance_z_m: Forward longitudinal separation Z in meters.
+            v_rel_m_s: Longitudinal closing velocity in m/s (+closing, -receding).
+
+        Returns:
+            Time-To-Collision in seconds, or float('inf') when gap is not closing.
+        """
+        # Guard against division by zero and negative TTC when obstacle is pulling away
         if v_rel_m_s <= self.min_closing_speed:
             return float("inf")
 
@@ -82,12 +116,23 @@ class CollisionRiskEngine:
         corridor_status: CorridorStatus,
         v_lat_m_s: float,
     ) -> Tuple[bool, Optional[float]]:
-        
+        """
+        Detects whether an obstacle inside the Lateral Zone is actively steering
+        into the vehicle's primary driving lane, computing Time-To-Lane-Entry (TTLE).
+
+        Args:
+            corridor_status: Spatial classification output from TwoZoneMetricCorridor.
+            v_lat_m_s: Lateral velocity in m/s (+moving right, -moving left).
+
+        Returns:
+            Tuple of (is_cutting_in: bool, time_to_lane_entry_s: Optional[float]).
+        """
+        # Cut-in detection only applies to vehicles currently in the adjacent lateral monitoring band
         if not corridor_status.in_lateral_zone:
             return False, None
 
         x_m = corridor_status.lateral_offset_m
-        # Right-side obstacle must move LEFT (v_lat < -thresh); Left-side must move RIGHT (v_lat > +thresh)
+        # Right-side obstacle must move LEFT (v_lat <= -thresh); Left-side must move RIGHT (v_lat >= +thresh)
         approaching_center = (
             (x_m > 0.0 and v_lat_m_s <= -self.cutin_lat_speed)
             or (x_m < 0.0 and v_lat_m_s >= self.cutin_lat_speed)
@@ -105,7 +150,25 @@ class CollisionRiskEngine:
         return is_cut_in, ttle_rounded
 
     def assess_object(self, kinematics: TrackedKinematics) -> CollisionRiskAssessment:
-       
+        """
+        Evaluates complete ISO 15623 collision risk for a single tracked 3D obstacle.
+
+        Decision Logic:
+          - PRIMARY_IMMEDIATE (|X| <= 1.6m, Z <= 5.0m):
+              CRITICAL unless rapidly pulling away (v_rel < -0.5 m/s -> WARNING).
+          - PRIMARY_HORIZON (|X| <= 1.6m, 5.0m < Z <= 35.0m):
+              CRITICAL if TTC <= 1.5s; WARNING if TTC <= 2.5s; else SAFE.
+          - LATERAL_ZONE (1.6m < |X| <= 3.5m):
+              Evaluated ONLY for active cut-ins or tight immediate squeezes to prevent phantom braking.
+          - OUT_OF_CORRIDOR:
+              Always SAFE.
+
+        Args:
+            kinematics: TrackedKinematics instance from Phase 5 Tracker3D.
+
+        Returns:
+            CollisionRiskAssessment containing risk level, TTC, cut-in flags, and reason.
+        """
         geom = kinematics.geometry_3d
         z_m = geom.longitudinal_z_m
         x_m = geom.lateral_x_m
@@ -123,38 +186,65 @@ class CollisionRiskEngine:
         risk_level = "SAFE"
         risk_reason = f"Clear / outside hazard thresholds (Zone: {c_status.zone})"
 
-        # 3. Apply risk rules by physical zone
+        # 3. Apply risk rules by physical corridor zone
         if c_status.zone == "PRIMARY_IMMEDIATE":
+            # Any obstacle inside 5m bumper range is CRITICAL unless rapidly pulling away
             if v_rel >= -0.5:
                 risk_level = "CRITICAL"
-                risk_reason = f"Immediate bumper proximity in primary lane (Z={z_m:.1f}m <= {self.corridor.immediate_zone_m:.1f}m)"
+                risk_reason = (
+                    f"Immediate bumper proximity in primary lane "
+                    f"(Z={z_m:.1f}m <= {self.corridor.immediate_zone_m:.1f}m)"
+                )
             else:
                 risk_level = "WARNING"
-                risk_reason = f"Tight bumper gap in primary lane (Z={z_m:.1f}m), target pulling away (v_rel={v_rel:.1f}m/s)"
+                risk_reason = (
+                    f"Tight bumper gap in primary lane (Z={z_m:.1f}m), "
+                    f"target pulling away (v_rel={v_rel:.1f}m/s)"
+                )
 
         elif c_status.zone == "PRIMARY_HORIZON":
+            # Evaluate ISO 15623 TTC thresholds across the 5m-35m forward horizon
             if ttc <= self.ttc_critical_s:
                 risk_level = "CRITICAL"
-                risk_reason = f"Imminent collision in primary lane (TTC={ttc:.2f}s <= {self.ttc_critical_s:.1f}s)"
+                risk_reason = (
+                    f"Imminent collision in primary lane "
+                    f"(TTC={ttc:.2f}s <= {self.ttc_critical_s:.1f}s)"
+                )
             elif ttc <= self.ttc_warning_s:
                 risk_level = "WARNING"
-                risk_reason = f"Closing hazard in primary lane (TTC={ttc:.2f}s <= {self.ttc_warning_s:.1f}s)"
+                risk_reason = (
+                    f"Closing hazard in primary lane "
+                    f"(TTC={ttc:.2f}s <= {self.ttc_warning_s:.1f}s)"
+                )
             else:
                 risk_level = "SAFE"
                 ttc_str = f"{ttc:.2f}s" if np.isfinite(ttc) else "inf"
-                risk_reason = f"Safe following horizon in primary lane (Z={z_m:.1f}m, TTC={ttc_str})"
+                risk_reason = (
+                    f"Safe following horizon in primary lane "
+                    f"(Z={z_m:.1f}m, TTC={ttc_str})"
+                )
 
         elif c_status.zone == "LATERAL_ZONE":
+            # Lateral zone only elevates risk for active cut-ins or very tight bumper squeezes
             if is_cutting_in:
                 if ttc <= self.ttc_critical_s or c_status.in_immediate_zone:
                     risk_level = "CRITICAL"
-                    risk_reason = f"Imminent lateral cut-in from {c_status.lateral_side} (TTLE={ttle}s, TTC={ttc:.2f}s)"
+                    risk_reason = (
+                        f"Imminent lateral cut-in from {c_status.lateral_side} "
+                        f"(TTLE={ttle}s, TTC={ttc:.2f}s)"
+                    )
                 else:
                     risk_level = "WARNING"
-                    risk_reason = f"Active lateral cut-in from {c_status.lateral_side} (TTLE={ttle}s, v_lat={v_lat:.1f}m/s)"
+                    risk_reason = (
+                        f"Active lateral cut-in from {c_status.lateral_side} "
+                        f"(TTLE={ttle}s, v_lat={v_lat:.1f}m/s)"
+                    )
             elif c_status.in_immediate_zone and c_status.distance_to_primary_edge_m < self.tight_squeeze_m:
                 risk_level = "WARNING"
-                risk_reason = f"Tight lateral clearance at bumper range ({c_status.distance_to_primary_edge_m:.1f}m outside lane)"
+                risk_reason = (
+                    f"Tight lateral clearance at bumper range "
+                    f"({c_status.distance_to_primary_edge_m:.1f}m outside lane)"
+                )
             else:
                 risk_level = "SAFE"
                 risk_reason = "Parallel traffic in adjacent lane (no cut-in trajectory)"
@@ -184,7 +274,15 @@ class CollisionRiskEngine:
         self,
         kinematics_list: List[TrackedKinematics],
     ) -> List[CollisionRiskAssessment]:
-        
+        """
+        Evaluates all tracked obstacles in a frame and sorts them from highest risk to lowest.
+
+        Args:
+            kinematics_list: List of TrackedKinematics instances from Tracker3D.update_frame().
+
+        Returns:
+            Priority-sorted list of CollisionRiskAssessment instances.
+        """
         assessments = [self.assess_object(kin) for kin in kinematics_list]
 
         # Sort by: Risk priority (CRITICAL < WARNING < SAFE), then shortest TTC, then nearest Z
@@ -201,7 +299,16 @@ class CollisionRiskEngine:
     def summarize_frame_risk(
         assessments: List[CollisionRiskAssessment],
     ) -> Dict[str, Any]:
-        
+        """
+        Aggregates per-object assessments into a single frame-level safety summary.
+        Provides the `is_critical_frame` trigger used by Phase 6's event-driven Gemini API.
+
+        Args:
+            assessments: Priority-sorted list of CollisionRiskAssessment instances.
+
+        Returns:
+            Dictionary summarizing highest risk level, threat counts, min TTC, and critical trigger.
+        """
         if not assessments:
             return {
                 "highest_risk_level": "SAFE",
