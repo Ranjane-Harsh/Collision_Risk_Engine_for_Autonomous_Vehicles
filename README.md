@@ -12,6 +12,8 @@
 > **A camera-only 3D safety engine that watches normal dashcam video, measures exact distances to cars and pedestrians in meters, predicts imminent crashes in seconds, and uses AI to explain critical road hazards.**
 
 ---
+## 🧰 Tech Stack
+**Python** • **PyTorch (FP16 CUDA)** • **Ultralytics YOLO11x-seg & ByteTrack** • **Metric3D v2** • **nuScenes DevKit** • **SciPy (Hungarian Matching)** • **OpenCV** • **Pydantic** • **Gemini API (Google AI Studio)** • **Streamlit** • **Plotly**
 
 ## 💡 What Does This Project Do? (In Simple Words)
 
@@ -183,5 +185,4 @@ python test_phase8.py
 
 ---
 
-## 🧰 Tech Stack
-**Python** • **PyTorch (FP16 CUDA)** • **Ultralytics YOLO11x-seg & ByteTrack** • **Metric3D v2** • **nuScenes DevKit** • **SciPy (Hungarian Matching)** • **OpenCV** • **Pydantic** • **Gemini API (Google AI Studio)** • **Streamlit** • **Plotly**
+
